@@ -6,10 +6,13 @@ import {
   FLOW_MAX_NODES,
   elementsByScreen,
   buildFlow,
+  findAreas,
   graphStats,
   indexGraph,
   listEntryPoints,
   placeKey,
+  type Area,
+  type EntryKind,
   type EntryPointItem,
   type EntryPointLists,
   type Flow,
@@ -19,6 +22,8 @@ import {
 import type { WatchEvent } from '@flowcanvas/workspace-agent/protocol';
 import type { Indexer } from './indexer.js';
 import type {
+  AreaSummary,
+  AreasResult,
   CodePosition,
   EngineRequest,
   EngineResults,
@@ -34,6 +39,7 @@ import type {
   SemanticOp,
 } from './protocol.js';
 import {
+  AREA_LIMITS,
   ENGINE_LIMITS,
   ENGINE_PROTOCOL,
   PARTLY,
@@ -137,7 +143,19 @@ export const FLOW_MESSAGES = {
 
 export const ENTRY_POINT_MESSAGES = {
   noGraph: 'Entry points are found with the graph, which is still being built.',
+  noArea: 'No such area in the latest version: reload the map.',
 } as const;
+
+/** One of each kind of entry point. */
+function byKind<T>(make: (kind: EntryKind) => T): Record<EntryKind, T> {
+  const out = {} as Record<EntryKind, T>;
+  for (const kind of ENTRY_KINDS) out[kind] = make(kind);
+  return out;
+}
+
+/** A name as the protocol passes it on: cut, never dropped, when it's longer than it allows. */
+const clip = (text: string) =>
+  text.length <= ENGINE_LIMITS.text ? text : `${text.slice(0, ENGINE_LIMITS.text - 1)}…`;
 
 /** A flow's answer has to fit in one message line (ENGINE_LIMITS.lineBytes), with room for the rest. */
 const FLOW_BYTES = ENGINE_LIMITS.lineBytes * 0.75;
@@ -203,10 +221,18 @@ export function startEngineService(options: EngineServiceOptions): EngineService
     entriesAt = at;
     listed += 1;
   };
+  // The kept version's own entry points, which its areas are found from (the listed ones may be ahead of it).
+  let keptLists: EntryPointLists | undefined;
   const keep = (graph: Graph, at: number) => {
     graphIndex = indexGraph(graph);
     graphAt = at;
     const lists = listEntryPoints(graphIndex);
+    keptLists = lists;
+    // The map's areas worked out as soon as nothing else waits, so the map opens at once (owner, 13 Nov 2026).
+    const kept = graphIndex;
+    setTimeout(() => {
+      if (!closed && graphIndex === kept) areasNow();
+    }, 0).unref();
     showEntries(lists, elementsByScreen(graphIndex, lists.screen, lists.element), at);
   };
   let graphTimer: NodeJS.Timeout | undefined;
@@ -547,7 +573,22 @@ export function startEngineService(options: EngineServiceOptions): EngineService
     after: number,
     limit: number,
     screen?: string,
+    area?: string,
   ): EntryPointsResult => {
+    if (area !== undefined) {
+      const mine = areasNow()?.entries.get(area);
+      const all = mine?.[kind] ?? [];
+      const entries = all.slice(after, after + limit);
+      const end = after + entries.length;
+      return {
+        counts: byKind((each) => mine?.[each].length ?? 0),
+        kind,
+        entries,
+        next: end < all.length ? end : null,
+        message: mine !== undefined ? null : ENTRY_POINT_MESSAGES.noArea,
+        ...aboutGraph(),
+      };
+    }
     const lists = entryLists;
     const all = screen === undefined ? (lists?.[kind] ?? []) : (screenElements?.get(screen) ?? []);
     const entries = all.slice(after, after + limit);
@@ -568,6 +609,63 @@ export function startEngineService(options: EngineServiceOptions): EngineService
       ...aboutGraph(),
       // Listed ahead of the version (phase 4 of build plan v2): current from the latest edit's pass.
       current: lists !== undefined && entriesAt === edits,
+    };
+  };
+
+  // The app map's areas (phase 5 of build plan v2): found once per version, when first asked for (under a second
+  // for Twenty), with each area's entry points by kind for its pages.
+  let areaCache:
+    | {
+        readonly index: GraphIndex;
+        readonly areas: readonly Area[];
+        readonly entries: ReadonlyMap<
+          string,
+          Readonly<Record<EntryKind, readonly EntryPointItem[]>>
+        >;
+      }
+    | undefined;
+  const areasNow = () => {
+    if (graphIndex === undefined || keptLists === undefined) return undefined;
+    if (areaCache?.index === graphIndex) return areaCache;
+    const lists = keptLists;
+    const areas = findAreas(graphIndex, lists);
+    const items = new Map<string, EntryPointItem>();
+    for (const kind of ENTRY_KINDS) for (const item of lists[kind]) items.set(item.id, item);
+    const entries = new Map(
+      areas.map((area) => [
+        area.id,
+        byKind((kind) => area.entries[kind].flatMap((e) => items.get(e.id) ?? [])),
+      ]),
+    );
+    areaCache = { index: graphIndex, areas, entries };
+    return areaCache;
+  };
+  const summary = (area: Area): AreaSummary => ({
+    id: area.id,
+    name: clip(area.name),
+    why: clip(area.why),
+    size: area.size,
+    counts: byKind((kind) => area.entries[kind].length),
+    first: byKind((kind) =>
+      area.entries[kind].slice(0, AREA_LIMITS.names).map((e) => clip(e.name)),
+    ),
+    tables: area.tables.slice(0, AREA_LIMITS.tables).map(clip),
+    tableCount: area.tables.length,
+    services: area.services
+      .slice(0, AREA_LIMITS.services)
+      .map((s) => ({ ...s, library: clip(s.library), url: s.url === null ? null : clip(s.url) })),
+  });
+  const areas = (): AreasResult => {
+    const found = areasNow();
+    return {
+      areas: found?.areas.map(summary) ?? [],
+      message:
+        found !== undefined
+          ? null
+          : graphState === 'failed'
+            ? (graphMessage ?? ENTRY_POINT_MESSAGES.noGraph)
+            : ENTRY_POINT_MESSAGES.noGraph,
+      ...aboutGraph(),
     };
   };
 
@@ -628,8 +726,10 @@ export function startEngineService(options: EngineServiceOptions): EngineService
         }
         case 'entryPoints':
           return Promise.resolve(
-            entryPoints(request.kind, request.after, request.limit, request.screen),
+            entryPoints(request.kind, request.after, request.limit, request.screen, request.area),
           );
+        case 'areas':
+          return Promise.resolve(areas());
       }
     },
     settled: async () => {

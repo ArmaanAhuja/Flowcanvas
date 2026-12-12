@@ -45,6 +45,7 @@ import {
   type ForkLabels,
 } from '../../../corpus/src/entry-points.js';
 import { compareFlow, type FlowLabel } from '../../../corpus/src/flows.js';
+import { areaProblems, type AnsweredArea, type AreaLabels } from '../../../corpus/src/areas.js';
 import { selectRepos } from '../../../corpus/src/select.js';
 
 interface Repo {
@@ -74,6 +75,9 @@ const callLabels = corpus('labels/calls.json') as Record<string, CallsLabel[] | 
 const graphLabels = corpus('labels/graph.json') as Record<string, CallsLabel[] | undefined>;
 /** Phase 8's Done when: each fork's hand-labelled entry points (labels/entry-points.json). */
 const entryLabels = corpus('labels/entry-points.json') as Record<string, ForkLabels | undefined>;
+const areaLabels = (
+  corpus('labels/areas.json') as { forks: Record<string, AreaLabels | undefined> }
+).forks;
 /** Phases 9 to 11's bar (owner, 15 Nov 2026): each fork's hand-labelled connections (labels/connections.json). */
 const connectionLabels = corpus('labels/connections.json') as Record<
   string,
@@ -400,7 +404,8 @@ describe('the corpus in real workspaces (phases 4, 5 and 6)', { timeout: 900_000
         const forkEntryLabels = entryLabels[repo.id];
         const entryPoints: EntryPointsResult['entries'][number][] = [];
         let entryPointsMs = 0;
-        if (graph.state === 'ready' && forkEntryLabels !== undefined) {
+        // Every fork's entry points (phase 5 of build plan v2 checks each is in one area); labelled ones too.
+        if (graph.state === 'ready') {
           for (const kind of [
             'screen',
             'element',
@@ -422,6 +427,59 @@ describe('the corpus in real workspaces (phases 4, 5 and 6)', { timeout: 900_000
         }
         const entryResult =
           forkEntryLabels === undefined ? null : compareEntryPoints(forkEntryLabels, entryPoints);
+
+        // Phase 5 of build plan v2: the app map's areas, each one's entry points a page at a time; 4 to 12 of them,
+        // every entry point in exactly one, and (in Rallly and Documenso) as the hand labels say.
+        const answeredAreas: AnsweredArea[] = [];
+        let areasMs = 0;
+        if (graph.state === 'ready') {
+          const started = performance.now();
+          const answer = await host.index(ref, { op: 'areas' });
+          areasMs = performance.now() - started;
+          if (!answer.ok || !('areas' in answer.result)) throw new Error('no areas');
+          for (const area of answer.result.areas) {
+            const entries: AnsweredArea['entries'][number][] = [];
+            for (const kind of [
+              'screen',
+              'element',
+              'api-route',
+              'job',
+              'cron',
+              'event',
+              'cli-command',
+            ] as const) {
+              if (area.counts[kind] === 0) continue;
+              for (let after: number | null = 0; after !== null;) {
+                const page = await host.index(ref, {
+                  op: 'entryPoints',
+                  kind,
+                  after,
+                  limit: 200,
+                  area: area.id,
+                });
+                if (!page.ok || !('counts' in page.result)) throw new Error('no area entries');
+                for (const e of page.result.entries) {
+                  entries.push({
+                    id: e.id,
+                    kind: e.kind,
+                    name: e.name,
+                    path: e.place?.path ?? null,
+                  });
+                }
+                after = page.result.next;
+              }
+            }
+            answeredAreas.push({ id: area.id, name: area.name, entries });
+          }
+        }
+        const areasFound =
+          graph.state === 'ready'
+            ? areaProblems(
+                answeredAreas,
+                entryPoints.map((e) => e.id),
+                areaLabels[repo.id],
+              )
+            : null;
 
         // Phase 8's Done when, the other half: each labelled entry point handled by the project's code opens its
         // flow, rooted at what handles it. Those handled by code that isn't the project's (a prop, a library's
@@ -511,6 +569,12 @@ describe('the corpus in real workspaces (phases 4, 5 and 6)', { timeout: 900_000
                 entryFlowMaxMs: Math.round(entryFlowMaxMs),
               }
             : {}),
+          ...(areasFound !== null
+            ? {
+                areas: answeredAreas.map((a) => `${a.name} ${String(a.entries.length)}`).join(', '),
+                areasMs: Math.round(areasMs),
+              }
+            : {}),
           ...(storedMs.length > 0
             ? {
                 storedCalls: `${String(labelledCalls - storedDiffering.length)} of ${String(labelledCalls)}`,
@@ -541,6 +605,11 @@ describe('the corpus in real workspaces (phases 4, 5 and 6)', { timeout: 900_000
         expect(callsDiffering).toEqual([]);
         expect(storedDiffering).toEqual([]);
         if (storedMs.length > 0) expect(Math.max(...storedMs)).toBeLessThan(ANSWER_MS);
+        // Phase 5 of build plan v2's Done when, on every fork with a graph.
+        if (areasFound !== null) {
+          expect(areasFound, `${repo.id}'s areas`).toEqual([]);
+          expect(areasMs).toBeLessThan(ANSWER_MS);
+        }
         // Every fork's graph time, held to its recorded figure (GRAPH_BUILD_MS).
         const buildLimit = GRAPH_BUILD_MS[repo.id];
         if (buildLimit !== undefined && graph.snapshot !== null) {

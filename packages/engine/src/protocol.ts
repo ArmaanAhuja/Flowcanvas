@@ -15,7 +15,9 @@ import {
   NODE_KINDS,
   PROVENANCES as GRAPH_PROVENANCES,
   RELATIONS as GRAPH_RELATIONS,
+  MAX_AREAS,
   SERVICE_KINDS,
+  type AreaService,
   type CodeUnitKind,
   type EntryKind,
   type EntryPointItem,
@@ -82,7 +84,11 @@ export type EngineRequest =
       readonly limit: number;
       /** With kind `element`: only that screen's elements (its id). */
       readonly screen?: string;
-    };
+      /** Only that area's (its id, phase 5 of build plan v2). */
+      readonly area?: string;
+    }
+  /** The app map's areas, from the latest version (phase 5 of build plan v2). */
+  | { readonly op: 'areas' };
 
 // TypeScript semantics (phase 5, ADR 0026): questions about the name at a place in a file.
 export const SEMANTIC_OPS = ['definition', 'references', 'callers', 'callees', 'details'] as const;
@@ -278,6 +284,38 @@ export interface EntryPointsResult {
   readonly complete: boolean;
 }
 
+/** What an area's card shows (phase 5 of build plan v2): the first names of each kind, and how many in all. */
+export const AREA_LIMITS = { areas: MAX_AREAS, names: 5, tables: 30, services: 20 } as const;
+
+export interface AreaSummary {
+  /** Stable while the code keeps what it was found by: `area:<key>`. */
+  readonly id: string;
+  /** From the code. */
+  readonly name: string;
+  /** What it was found from, in words. */
+  readonly why: string;
+  /** How many entry points it holds. */
+  readonly size: number;
+  readonly counts: Readonly<Record<EntryKind, number>>;
+  /** Each kind's first names, in name order: the rest a page at a time (`entryPoints` with `area`). */
+  readonly first: Readonly<Record<EntryKind, readonly string[]>>;
+  /** The tables its code reads or writes (the first ones), and how many. */
+  readonly tables: readonly string[];
+  readonly tableCount: number;
+  readonly services: readonly AreaService[];
+}
+
+export interface AreasResult {
+  /** Largest first, Scripts last; empty until there's a version. */
+  readonly areas: readonly AreaSummary[];
+  readonly message: string | null;
+  readonly version: string | null;
+  readonly takenAt: string | null;
+  /** From the latest edit's version: false while it's analysed. */
+  readonly current: boolean;
+  readonly complete: boolean;
+}
+
 /** What the inspector shows of a code unit (phase 7, ADR 0028 §3): each list's first items, and how many in all. */
 export const DETAIL_LIMITS = { items: 50, params: 30, outcomes: 30, text: 300 } as const;
 export const DECISION_KINDS = ['if', 'switch', 'ternary', 'catch'] as const;
@@ -350,6 +388,7 @@ export interface EngineResults {
   readonly flow: FlowResult;
   readonly details: DetailsResult;
   readonly entryPoints: EntryPointsResult;
+  readonly areas: AreasResult;
 }
 
 export const ENGINE_ERROR_CODES = ['invalid_request', 'failed'] as const;
@@ -442,12 +481,15 @@ export function parseEngineRequest(input: unknown): EngineRequest {
           `Ask for 1 to ${String(ENGINE_LIMITS.entries)} entry points, after 0 or more.`,
         );
       }
-      const { screen } = fields;
+      const { screen, area } = fields;
       if (screen !== undefined && (kind !== 'element' || !isText(screen))) {
         throw new EngineProblem(
           'invalid_request',
           'A screen’s entry points are its elements: ask for kind element.',
         );
+      }
+      if (area !== undefined && (!isText(area) || screen !== undefined)) {
+        throw new EngineProblem('invalid_request', 'Ask for one area’s entry points, by its id.');
       }
       return {
         op: 'entryPoints',
@@ -455,8 +497,11 @@ export function parseEngineRequest(input: unknown): EngineRequest {
         after,
         limit,
         ...(screen === undefined ? {} : { screen }),
+        ...(area === undefined ? {} : { area }),
       };
     }
+    case 'areas':
+      return { op: 'areas' };
     default:
       throw new EngineProblem('invalid_request', 'Unknown operation.');
   }
@@ -814,6 +859,60 @@ function isEntryPointsResult(
   );
 }
 
+function isNames(value: unknown, max: number): value is readonly string[] {
+  return Array.isArray(value) && value.length <= max && value.every(isText);
+}
+
+function isAreaSummary(value: unknown): value is AreaSummary {
+  const a = record(value);
+  const counts = record(a?.counts);
+  const first = record(a?.first);
+  return (
+    a !== undefined &&
+    counts !== undefined &&
+    first !== undefined &&
+    isText(a.id) &&
+    a.id.startsWith('area:') &&
+    isText(a.name) &&
+    isText(a.why) &&
+    isCount(a.size) &&
+    Object.keys(counts).length === ENTRY_KINDS.length &&
+    ENTRY_KINDS.every((kind) => isCount(counts[kind])) &&
+    Object.keys(first).length === ENTRY_KINDS.length &&
+    ENTRY_KINDS.every((kind) => isNames(first[kind], AREA_LIMITS.names)) &&
+    isNames(a.tables, AREA_LIMITS.tables) &&
+    isCount(a.tableCount) &&
+    a.tableCount >= a.tables.length &&
+    Array.isArray(a.services) &&
+    a.services.length <= AREA_LIMITS.services &&
+    a.services.every((each) => {
+      const s = record(each);
+      return (
+        s !== undefined &&
+        (SERVICE_KINDS as readonly unknown[]).includes(s.kind) &&
+        isText(s.library) &&
+        (s.url === null || isText(s.url))
+      );
+    })
+  );
+}
+
+function isAreasResult(value: unknown): value is AreasResult {
+  const r = record(value);
+  return (
+    r !== undefined &&
+    isList(r.areas, AREA_LIMITS.areas, isAreaSummary) &&
+    isMessage(r.message) &&
+    (r.version === null || (typeof r.version === 'string' && /^[0-9a-f]{64}$/.test(r.version))) &&
+    (r.takenAt === null ||
+      (typeof r.takenAt === 'string' &&
+        r.takenAt.length <= 40 &&
+        !Number.isNaN(Date.parse(r.takenAt)))) &&
+    typeof r.current === 'boolean' &&
+    typeof r.complete === 'boolean'
+  );
+}
+
 function isHit(value: unknown): value is SymbolHit {
   const h = record(value);
   return (
@@ -857,6 +956,8 @@ export function isEngineResponse(request: EngineRequest, value: unknown): value 
       return isFlowResult(result);
     case 'entryPoints':
       return isEntryPointsResult(result, request);
+    case 'areas':
+      return isAreasResult(result);
     case 'details':
       return (
         result !== undefined &&
