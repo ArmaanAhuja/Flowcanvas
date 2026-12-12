@@ -14,6 +14,11 @@ export {
 } from './components/button/Button';
 export { Tag, type TagProps, type TagTone } from './components/tag/Tag';
 export {
+  AreaCard,
+  type AreaCardProps,
+  type AreaCardSection,
+} from './components/area-card/AreaCard';
+export {
   PROCESS_STATE_LABELS,
   ProcessCard,
   type ProcessCardProps,

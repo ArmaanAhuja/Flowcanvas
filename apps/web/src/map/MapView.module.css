@@ -1,0 +1,74 @@
+.map {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  block-size: 100%;
+  padding: var(--space-16);
+  overflow: auto;
+  background: var(--color-surface-canvas);
+  box-sizing: border-box;
+}
+
+.header {
+  display: flex;
+  gap: var(--space-8);
+  align-items: baseline;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--text-title-font-family);
+  font-size: var(--text-title-font-size);
+  font-weight: var(--text-title-font-weight);
+  line-height: var(--text-title-line-height);
+  letter-spacing: var(--text-title-letter-spacing);
+  color: var(--color-text-primary);
+}
+
+.note,
+.empty {
+  margin: 0;
+  font-family: var(--text-body-font-family);
+  font-size: var(--text-body-font-size);
+  line-height: var(--text-body-line-height);
+  color: var(--color-text-secondary);
+}
+
+.problem {
+  margin: 0;
+  font-family: var(--text-body-font-family);
+  font-size: var(--text-body-font-size);
+  line-height: var(--text-body-line-height);
+  color: var(--color-state-removed-text);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-32) * 11), 1fr));
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.item > * {
+  flex: 1;
+}
+
+.item[data-dragging='true'] {
+  outline: var(--border-width-default) dashed var(--color-border-strong);
+  outline-offset: var(--space-2);
+  border-radius: var(--radius-node);
+}
+
+.rename {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}

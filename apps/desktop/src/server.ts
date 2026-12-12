@@ -3,7 +3,7 @@
 // the per-launch secret (a cookie the window gets once), so another program on the machine can't use it.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { userInfo } from 'node:os';
@@ -14,6 +14,7 @@ import {
   parseEngineRequest,
   TYPESCRIPT_OPS,
 } from '@flowcanvas/engine/protocol';
+import { EMPTY_ARRANGEMENT, parseArrangement, type MapArrangement } from '@flowcanvas/graph-model';
 import { LIMITS, type AgentErrorCode } from '@flowcanvas/workspace-agent/protocol';
 import { HostError } from '@flowcanvas/workspace-host/errors';
 import { checkSize } from '@flowcanvas/workspace-host/protocol';
@@ -22,6 +23,9 @@ import type { Folders } from './folders.js';
 import type { OpenedProject, Projects } from './projects.js';
 import { RunProblem, type RunService, type StartRequest } from './run/service.js';
 import { relayPty, type OpenPty } from './run/terminal.js';
+
+/** The app map's arrangement, in each project's data folder. */
+export const MAP_FILE = 'map.json';
 
 /** The cookie that carries the per-launch secret. */
 export const SESSION_COOKIE = 'fc_desktop';
@@ -56,6 +60,7 @@ export const MESSAGES = {
   forbidden: 'Open Flowcanvas from its window.',
   terminalSize: 'Give the terminal’s size.',
   terminalFailed: 'The terminal couldn’t start. Check that your shell works, then try again.',
+  badArrangement: 'That map arrangement isn’t one the app can keep.',
 } as const;
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -217,6 +222,10 @@ export async function startDesktopServer(options: DesktopServerOptions): Promise
       await run(request, response, project, rest.slice('/run'.length));
       return;
     }
+    if (rest === '/map') {
+      await map(request, response, project);
+      return;
+    }
     if (rest.startsWith('/index/')) {
       await index(response, project, rest.slice('/index/'.length), url);
       return;
@@ -361,13 +370,46 @@ export async function startDesktopServer(options: DesktopServerOptions): Promise
     }
   }
 
+  // The user's arrangement of the app map (phase 5 of build plan v2): in the project's data folder, never the project.
+  async function map(request: IncomingMessage, response: ServerResponse, project: OpenedProject) {
+    const file = join(options.projects.dataFolder(project.id), MAP_FILE);
+    if (request.method === 'GET') {
+      let stored: MapArrangement | null = null;
+      try {
+        stored = parseArrangement(JSON.parse(await readFile(file, 'utf8')));
+      } catch {
+        // None yet, or unreadable: the map as found.
+      }
+      json(response, 200, { arrangement: stored ?? EMPTY_ARRANGEMENT });
+      return;
+    }
+    if (request.method === 'PUT') {
+      const body = await jsonBody(request, response, 64 * 1024);
+      if (body === undefined) return;
+      const arrangement = parseArrangement(body.arrangement);
+      if (arrangement === null) {
+        json(response, 400, { error: MESSAGES.badArrangement, code: 'invalid_request' });
+        return;
+      }
+      // Written whole, then moved into place: a crash leaves the old one or the new one, never half of either.
+      const temporary = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+      await writeFile(temporary, `${JSON.stringify(arrangement, null, 2)}\n`, { mode: 0o600 });
+      await rename(temporary, file);
+      log(`project ${project.id} map: saved`);
+      json(response, 200, { arrangement });
+      return;
+    }
+    json(response, 404, { error: MESSAGES.notHere });
+  }
+
   async function index(response: ServerResponse, project: OpenedProject, op: string, url: URL) {
     const query = (name: string) => url.searchParams.get(name) ?? undefined;
     const limit = query('limit');
     const after = query('after');
     const screen = query('screen');
+    const area = query('area');
     const input: Record<string, unknown> | undefined =
-      op === 'status' || op === 'graph'
+      op === 'status' || op === 'graph' || op === 'areas'
         ? { op }
         : op === 'search'
           ? { op, query: query('q'), ...(limit === undefined ? {} : { limit: Number(limit) }) }
@@ -378,6 +420,7 @@ export async function startDesktopServer(options: DesktopServerOptions): Promise
                 after: after === undefined ? 0 : Number(after),
                 limit: limit === undefined ? ENGINE_LIMITS.entries : Number(limit),
                 ...(screen === undefined ? {} : { screen }),
+                ...(area === undefined ? {} : { area }),
               }
             : (TYPESCRIPT_OPS as readonly string[]).includes(op)
               ? {

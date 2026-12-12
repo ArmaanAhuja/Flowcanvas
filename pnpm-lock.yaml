@@ -394,6 +394,9 @@ importers:
       '@flowcanvas/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@flowcanvas/graph-model':
+        specifier: workspace:*
+        version: link:../../packages/graph-model
       '@flowcanvas/workspace-agent':
         specifier: workspace:*
         version: link:../../workspace/agent

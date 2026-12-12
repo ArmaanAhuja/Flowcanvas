@@ -11,7 +11,11 @@ import { EMPTY, ProjectPage } from './ProjectPage';
 // the run). The work is what's tested, so the limit is set for it.
 vi.setConfig({ testTimeout: 15_000 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // Each test opens the project afresh, on the view a new project opens on.
+  localStorage.clear();
+});
 
 const rallly: Project = {
   id: 'p-1',
@@ -62,9 +66,14 @@ describe('ProjectPage', () => {
       />,
     );
     await screen.findByText('Rallly');
-    for (const text of [EMPTY.canvas, EMPTY.right, EMPTY.review]) {
+    // A project opens on its map (phase 5 of build plan v2): no made-up areas, only what the engine answers.
+    const map = screen.getByRole('region', { name: 'App map' });
+    expect(map.querySelectorAll('li')).toHaveLength(0);
+    for (const text of [EMPTY.right, EMPTY.review]) {
       expect(screen.getByText(text)).toBeTruthy();
     }
+    await userEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+    expect(screen.getByText(EMPTY.canvas)).toBeTruthy();
     // The workspace runs: the entry points are being asked for (this fake never lists any).
     expect(await screen.findByText('Finding entry points…')).toBeTruthy();
   });
@@ -81,8 +90,9 @@ describe('ProjectPage', () => {
     expect(screen.getByRole('button', { name: 'Hide review' }).getAttribute('aria-expanded')).toBe(
       'true',
     );
-    expect(screen.getByRole('tab', { name: 'Graph' }).getAttribute('aria-selected')).toBe('true');
-    // Graph and Code work since phase 3; Sequence works in phase 13.
+    expect(screen.getByRole('tab', { name: 'Map' }).getAttribute('aria-selected')).toBe('true');
+    // The map since phase 5 of build plan v2; Graph and Code since phase 3; Sequence in phase 13.
+    expect(screen.getByRole<HTMLButtonElement>('tab', { name: 'Graph' }).disabled).toBe(false);
     expect(screen.getByRole<HTMLButtonElement>('tab', { name: 'Sequence' }).disabled).toBe(false);
     expect(screen.getByRole<HTMLButtonElement>('tab', { name: 'Code' }).disabled).toBe(false);
   });

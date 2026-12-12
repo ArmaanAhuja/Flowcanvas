@@ -44,6 +44,8 @@ import { indexChip, paletteNote } from '../symbols/texts';
 import { askSemantic } from '../symbols/api';
 import { useCalls } from '../symbols/useCalls';
 import { useProjectIndex, useSymbolSearch } from '../symbols/useProjectIndex';
+import { MapView } from '../map/MapView';
+import { useAppMap } from '../map/useAppMap';
 import { Inspector } from './Inspector';
 import { entryById, entryGroups, useEntryPoints } from '../entry-points/useEntryPoints';
 import { desktopBridge } from '../desktop/bridge';
@@ -96,14 +98,15 @@ export const EMPTY = {
     'Workspaces run on your own computer until a cloud provider is connected (phase 1d), so there’s no terminal here.',
 } as const;
 
-/** The view switch: Graph, Sequence (phase 13), and Code (phase 3). */
+/** The view switch: the app map (phase 5 of build plan v2), Graph, Sequence (phase 13), and Code (phase 3). */
 const VIEWS = [
+  { id: 'map', label: 'Map' },
   { id: 'graph', label: 'Graph' },
   { id: 'sequence', label: 'Sequence' },
   { id: 'code', label: 'Code' },
 ];
 
-export type ProjectView = 'graph' | 'sequence' | 'code';
+export type ProjectView = 'map' | 'graph' | 'sequence' | 'code';
 type LeftTool = 'entry-points' | 'files';
 
 const viewKey = (projectId: string) => `flowcanvas-view-${projectId}`;
@@ -111,9 +114,10 @@ const viewKey = (projectId: string) => `flowcanvas-view-${projectId}`;
 function rememberedView(projectId: string): ProjectView {
   try {
     const v = window.localStorage.getItem(viewKey(projectId));
-    return v === 'code' || v === 'sequence' ? v : 'graph';
+    // A project opens on its map until another view is chosen (phase 5 of build plan v2).
+    return v === 'code' || v === 'sequence' || v === 'graph' ? v : 'map';
   } catch {
-    return 'graph';
+    return 'map';
   }
 }
 
@@ -326,6 +330,7 @@ function ReadyProject({
   };
   // Entry points (phase 8): the left panel lists them; each opens the flow from what handles it.
   const entries = useEntryPoints(project.id, running, fetcher, index.status?.listed);
+  const map = useAppMap(project.id, running, fetcher, index.status?.listed);
   const [entryFilter, setEntryFilter] = useState('');
   const [entryShown, setEntryShown] = useState<string | null>(null);
   const [entryNotice, setEntryNotice] = useState<string | null>(null);
@@ -556,6 +561,8 @@ function ReadyProject({
                 }}
               />
             </Suspense>
+          ) : view === 'map' ? (
+            <MapView map={map} status={<IndexChip status={index.status} />} />
           ) : view === 'sequence' ? (
             <Suspense fallback={<p className={styles.empty}>Loading the sequence…</p>}>
               <SequenceCanvas
@@ -700,7 +707,7 @@ function ProjectTopBar({
           items={VIEWS}
           value={view}
           onValueChange={(id) => {
-            if (id === 'graph' || id === 'sequence' || id === 'code') onView(id);
+            if (id === 'map' || id === 'graph' || id === 'sequence' || id === 'code') onView(id);
           }}
         />
       }
