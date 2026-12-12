@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@flowcanvas/engine": "workspace:*",
+    "@flowcanvas/graph-model": "workspace:*",
     "@flowcanvas/workspace-agent": "workspace:*",
     "@flowcanvas/workspace-host": "workspace:*",
     "ws": "catalog:"

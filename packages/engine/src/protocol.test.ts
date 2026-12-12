@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AREA_LIMITS,
   ENGINE_LIMITS,
   EngineProblem,
   isEngineResponse,
@@ -460,6 +461,97 @@ describe('details (phase 7)', () => {
     ]) {
       expect(ok({ details: bad, message: null }), JSON.stringify(bad).slice(0, 100)).toBe(false);
     }
+  });
+});
+
+describe('the app map’s areas (phase 5 of build plan v2)', () => {
+  const kinds = {
+    screen: 0,
+    element: 0,
+    'api-route': 0,
+    job: 0,
+    cron: 0,
+    event: 0,
+    'cli-command': 0,
+  };
+  const names = {
+    screen: [],
+    element: [],
+    'api-route': [],
+    job: [],
+    cron: [],
+    event: [],
+    'cli-command': [],
+  };
+  const area = {
+    id: 'area:poll',
+    name: 'polls',
+    why: 'Found from /polls, polls',
+    size: 3,
+    counts: { ...kinds, screen: 2, 'api-route': 1 },
+    first: { ...names, screen: ['/polls', '/polls/:id'], 'api-route': ['query polls.get'] },
+    tables: ['Poll'],
+    tableCount: 1,
+    services: [{ kind: 'email', library: 'nodemailer', url: null }],
+  };
+  const result = {
+    areas: [area],
+    message: null,
+    version: 'c'.repeat(64),
+    takenAt: '2026-12-12T10:00:00.000Z',
+    current: true,
+    complete: true,
+  };
+  const ok = (value: unknown) => isEngineResponse({ op: 'areas' }, { ok: true, result: value });
+
+  it('asks for the areas, and for one area’s entry points a page at a time', () => {
+    expect(parseEngineRequest({ op: 'areas' })).toEqual({ op: 'areas' });
+    expect(
+      parseEngineRequest({
+        op: 'entryPoints',
+        kind: 'screen',
+        after: 0,
+        limit: 5,
+        area: 'area:poll',
+      }),
+    ).toEqual({ op: 'entryPoints', kind: 'screen', after: 0, limit: 5, area: 'area:poll' });
+    for (const bad of [
+      { op: 'entryPoints', kind: 'screen', after: 0, limit: 5, area: '' },
+      {
+        op: 'entryPoints',
+        kind: 'element',
+        after: 0,
+        limit: 5,
+        area: 'area:poll',
+        screen: 'a#(entry /)',
+      },
+    ]) {
+      expect(() => parseEngineRequest(bad)).toThrow(EngineProblem);
+    }
+    expect(TYPESCRIPT_OPS).not.toContain('areas');
+  });
+
+  it('accepts areas within their limits, and nothing else', () => {
+    expect(ok(result)).toBe(true);
+    expect(
+      ok({ ...result, areas: [], message: 'Still being built.', version: null, takenAt: null }),
+    ).toBe(true);
+    for (const bad of [
+      { ...result, areas: Array.from({ length: AREA_LIMITS.areas + 1 }, () => area) },
+      { ...result, areas: [{ ...area, id: 'poll' }] },
+      { ...result, areas: [{ ...area, name: '' }] },
+      { ...result, areas: [{ ...area, counts: { screen: 2 } }] },
+      {
+        ...result,
+        areas: [{ ...area, first: { ...names, screen: ['a', 'b', 'c', 'd', 'e', 'f'] } }],
+      },
+      { ...result, areas: [{ ...area, tableCount: 0 }] },
+      { ...result, areas: [{ ...area, services: [{ kind: 'fax', library: 'x', url: null }] }] },
+      { ...result, current: 'yes' },
+    ]) {
+      expect(ok(bad), JSON.stringify(bad).slice(0, 120)).toBe(false);
+    }
+    expect(AREA_LIMITS.areas).toBe(12);
   });
 });
 

@@ -15,10 +15,8 @@ import {
   type AnsweredEntryPoint,
   type ForkLabels,
 } from '../../corpus/src/entry-points.js';
-import { cloneFork, launchApp } from './support.js';
+import { ANALYSE_MS, analysed, api, cloneFork, indexBase, launchApp } from './support.js';
 
-// Twenty's first analysis takes about 2½ minutes on the laptop; CI's machines are slower.
-const ANALYSE_MS = Number(process.env.FLOWCANVAS_E2E_ANALYSE_MS ?? 20 * 60_000);
 const REFLECTED_MS = 3000;
 const EDITS = 10;
 const KINDS = ['screen', 'element', 'api-route', 'job', 'cron', 'event', 'cli-command'] as const;
@@ -38,43 +36,12 @@ test.afterEach(async () => {
   rmSync(base, { recursive: true, force: true });
 });
 
-interface Status {
-  readonly state: string;
-  readonly analysing: boolean;
-  readonly listed: number;
-}
-
-/** A GET of the app's own API, from the page (its cookie and origin). */
-const api = <T>(page: Page, path: string): Promise<T> =>
-  page.evaluate(async (url) => {
-    const response = await fetch(url);
-    return (await response.json()) as T;
-  }, path);
-
 async function open(fork: string): Promise<{ page: Page; folder: string; base: string }> {
   const folder = cloneFork(fork, base);
   const launched = await launchApp(base, [folder]);
   app = launched.app;
   await expect(launched.page.getByText(fork, { exact: true })).toBeVisible();
   return { page: launched.page, folder, base: indexBase(launched.page) };
-}
-
-const indexBase = (page: Page) =>
-  `/api/projects/${new URL(page.url()).pathname.split('/').at(-1) ?? ''}/workspace/index`;
-
-/** Waits until the engine has indexed the folder and analysed it whole, with nothing behind. */
-async function analysed(page: Page, index: string): Promise<number> {
-  const started = Date.now();
-  await expect
-    .poll(
-      async () => {
-        const status = await api<Status>(page, `${index}/status`);
-        return status.state === 'ready' && !status.analysing;
-      },
-      { timeout: ANALYSE_MS, intervals: [2000] },
-    )
-    .toBe(true);
-  return Date.now() - started;
 }
 
 /** Every entry point the app lists, a page at a time, as the panel asks for them. */

@@ -58,6 +58,8 @@ const EntryPointsLeft = lazy(async () => ({
   default: (await import('../entry-points/EntryPointsLeft')).EntryPointsLeft,
 }));
 const CodeView = lazy(async () => ({ default: (await import('../code/CodeView')).CodeView }));
+// The map (phase 5 of build plan v2): its own chunk, as the other views are.
+const MapView = lazy(async () => ({ default: (await import('../map/MapView')).MapView }));
 // The sequence view (phase 13): only once Sequence is chosen.
 const SequenceCanvas = lazy(async () => ({
   default: (await import('../sequence/SequenceCanvas')).SequenceCanvas,
@@ -96,14 +98,15 @@ export const EMPTY = {
     'Workspaces run on your own computer until a cloud provider is connected (phase 1d), so there’s no terminal here.',
 } as const;
 
-/** The view switch: Graph, Sequence (phase 13), and Code (phase 3). */
+/** The view switch: the app map (phase 5 of build plan v2), Graph, Sequence (phase 13), and Code (phase 3). */
 const VIEWS = [
+  { id: 'map', label: 'Map' },
   { id: 'graph', label: 'Graph' },
   { id: 'sequence', label: 'Sequence' },
   { id: 'code', label: 'Code' },
 ];
 
-export type ProjectView = 'graph' | 'sequence' | 'code';
+export type ProjectView = 'map' | 'graph' | 'sequence' | 'code';
 type LeftTool = 'entry-points' | 'files';
 
 const viewKey = (projectId: string) => `flowcanvas-view-${projectId}`;
@@ -111,9 +114,10 @@ const viewKey = (projectId: string) => `flowcanvas-view-${projectId}`;
 function rememberedView(projectId: string): ProjectView {
   try {
     const v = window.localStorage.getItem(viewKey(projectId));
-    return v === 'code' || v === 'sequence' ? v : 'graph';
+    // A project opens on its map until another view is chosen (phase 5 of build plan v2).
+    return v === 'code' || v === 'sequence' || v === 'graph' ? v : 'map';
   } catch {
-    return 'graph';
+    return 'map';
   }
 }
 
@@ -556,6 +560,16 @@ function ReadyProject({
                 }}
               />
             </Suspense>
+          ) : view === 'map' ? (
+            <Suspense fallback={<p className={styles.empty}>Loading the map…</p>}>
+              <MapView
+                projectId={project.id}
+                running={running}
+                fetcher={fetcher}
+                listed={index.status?.listed}
+                status={<IndexChip status={index.status} />}
+              />
+            </Suspense>
           ) : view === 'sequence' ? (
             <Suspense fallback={<p className={styles.empty}>Loading the sequence…</p>}>
               <SequenceCanvas
@@ -700,7 +714,7 @@ function ProjectTopBar({
           items={VIEWS}
           value={view}
           onValueChange={(id) => {
-            if (id === 'graph' || id === 'sequence' || id === 'code') onView(id);
+            if (id === 'map' || id === 'graph' || id === 'sequence' || id === 'code') onView(id);
           }}
         />
       }

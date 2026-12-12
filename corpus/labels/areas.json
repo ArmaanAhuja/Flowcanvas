@@ -1,0 +1,49 @@
+{
+  "about": "Phase 5's hand labels (build plan v2): pairs of entry points a person reading the code puts in the same part of the app, and pairs they keep apart, in the two forks the plan holds to its targets. Read in each fork's routes, routers and features at the pins in manifest.json, without the engine. An entry is `<kind> <name>`, with ` @ <folder>` when its name alone isn't unique.",
+  "forks": {
+    "rallly": {
+      "notes": [
+        "Rallly's polls (the organiser's /polls pages and the participant's /poll/:urlId page) are one part; settings (profile, billing), signing in and the control panel are others.",
+        "Billing is labelled with settings: its only screen is /settings/billing."
+      ],
+      "together": [
+        ["screen /:locale/polls", "api-route query polls.get"],
+        ["screen /:locale/polls", "screen /:locale/poll/:urlId"],
+        ["screen /:locale/polls/:pollId", "screen /:locale/polls/:pollId/responses"],
+        ["screen /:locale/settings/billing", "api-route server action upgradeToProAction"],
+        ["screen /:locale/settings/billing", "screen /:locale/settings/profile"],
+        ["screen /:locale/control-panel/users", "screen /:locale/control-panel/license"],
+        ["screen /:locale/login", "screen /:locale/login/verify"]
+      ],
+      "apart": [
+        ["screen /:locale/polls", "screen /:locale/settings/billing"],
+        ["screen /:locale/polls", "screen /:locale/login"],
+        ["screen /:locale/polls", "screen /:locale/control-panel/users"],
+        ["screen /:locale/login", "screen /:locale/control-panel/users"],
+        ["screen /:locale @ apps/landing/", "screen /:locale/polls"]
+      ]
+    },
+    "documenso": {
+      "notes": [
+        "Documenso's documents and templates are separate parts, each with its tRPC router; signing in and up, the admin pages and settings are others.",
+        "A Remix route's loader is in the route's own file and labelled with its screen."
+      ],
+      "together": [
+        ["screen /signin", "screen /signup"],
+        ["screen /signin", "api-route loader /signin"],
+        ["screen /t/:teamUrl/documents", "screen /t/:teamUrl/documents/:id"],
+        ["screen /t/:teamUrl/documents", "api-route mutation document.attachment.create"],
+        ["screen /t/:teamUrl/templates", "api-route query template.findTemplates"],
+        ["screen /admin/users", "screen /admin/documents"],
+        ["screen /settings/profile", "screen /settings/billing"]
+      ],
+      "apart": [
+        ["screen /t/:teamUrl/documents", "screen /t/:teamUrl/templates"],
+        ["screen /signin", "screen /admin/users"],
+        ["screen /admin/users", "screen /t/:teamUrl/documents"],
+        ["screen /settings/profile", "screen /admin/users"],
+        ["screen /signin", "screen /t/:teamUrl/documents"]
+      ]
+    }
+  }
+}

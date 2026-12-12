@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EngineRequest, EngineResponse } from '@flowcanvas/engine/protocol';
+import { EMPTY_ARRANGEMENT } from '@flowcanvas/graph-model';
 import { HostError } from '@flowcanvas/workspace-host/errors';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
@@ -12,7 +13,13 @@ import { Folders } from './folders.js';
 import { Projects } from './projects.js';
 import { listedFiles, RunService, type RunState } from './run/service.js';
 import type { Pty } from './run/terminal.js';
-import { MESSAGES, SESSION_COOKIE, startDesktopServer, type DesktopServer } from './server.js';
+import {
+  MAP_FILE,
+  MESSAGES,
+  SESSION_COOKIE,
+  startDesktopServer,
+  type DesktopServer,
+} from './server.js';
 
 const SECRET = 'test-secret-0123456789';
 let base: string;
@@ -238,6 +245,47 @@ describe('the API the web app calls, from the folder', () => {
     const stopped = await get(workspace('/index/status'));
     expect(stopped.status).toBe(502);
     expect(await stopped.json()).toEqual({ error: 'The project index stopped.', code: 'failed' });
+  });
+
+  it('asks for the app map’s areas, and one area’s entry points', async () => {
+    const asked: EngineRequest[] = [];
+    engineAnswer = (request) => {
+      asked.push(request);
+      return Promise.resolve({ ok: true, result: {} } as unknown as EngineResponse);
+    };
+    await get(workspace('/index/areas'));
+    await get(workspace('/index/entry-points?kind=screen&after=0&limit=5&area=area%3Apoll'));
+    expect(asked).toEqual([
+      { op: 'areas' },
+      { op: 'entryPoints', kind: 'screen', after: 0, limit: 5, area: 'area:poll' },
+    ]);
+  });
+
+  it('keeps the map’s arrangement in the app’s data, never in the project, and only a well-formed one', async () => {
+    const empty = (await (await get(workspace('/map'))).json()) as { arrangement: unknown };
+    expect(empty.arrangement).toEqual(EMPTY_ARRANGEMENT);
+    const arrangement = {
+      version: 1,
+      names: { 'area:poll': 'Scheduling' },
+      merged: { 'area:login': 'area:setting' },
+      order: ['area:poll'],
+    };
+    expect((await send('PUT', workspace('/map'), { arrangement })).status).toBe(200);
+    expect(await (await get(workspace('/map'))).json()).toEqual({ arrangement });
+    const stored = join(projects.dataFolder(projectId), MAP_FILE);
+    expect(JSON.parse(readFileSync(stored, 'utf8'))).toEqual(arrangement);
+    const tree = (await (await get(workspace('/tree'))).json()) as { files: string[] };
+    expect(tree.files.some((f) => f.includes('map.json'))).toBe(false);
+    const bad = await send('PUT', workspace('/map'), {
+      arrangement: { ...arrangement, version: 2 },
+    });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe(MESSAGES.badArrangement);
+    expect(await (await get(workspace('/map'))).json()).toEqual({ arrangement });
+    // A file that isn't one is read as no arrangement, never half-read.
+    writeFileSync(stored, '{"version":1,"names":');
+    expect(await (await get(workspace('/map'))).json()).toEqual({ arrangement: EMPTY_ARRANGEMENT });
+    expect((await send('DELETE', workspace('/map'), {})).status).toBe(404);
   });
 
   it('streams the folder’s changes over a WebSocket, from our own page only', async () => {

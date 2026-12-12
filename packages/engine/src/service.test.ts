@@ -8,6 +8,7 @@ import { Indexer } from './indexer.js';
 import {
   isEngineResponse,
   type EngineStatus,
+  type AreasResult,
   type EntryPointsResult,
   type FlowResult,
   type SearchResult,
@@ -899,6 +900,90 @@ describe('entry points (phase 8)', () => {
     expect(second.entries.map((e) => e.name)).toEqual(['POST /polls']);
     expect(second.next).toBeNull();
     expect(second.version).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('the app map’s areas (phase 5 of build plan v2)', () => {
+  const door = (path: string, name: string, kind: 'screen' | 'api-route' | 'cli-command') => ({
+    id: `${path}#(entry ${name})`,
+    kind: 'entry-point' as const,
+    name,
+    place: { path, line: 1, column: 1 },
+    unit: null,
+    change: 'unchanged' as const,
+    entry: { kind, framework: 'next', complete: true, why: null, within: null },
+  });
+  // Six features of four screens, one with an endpoint; a script.
+  const nodes = [
+    ...['polls', 'settings', 'spaces', 'members', 'billing', 'events'].flatMap((feature) =>
+      [0, 1, 2, 3].map((n) =>
+        door(`app/${feature}/${String(n)}/page.tsx`, `/${feature}/${String(n)}`, 'screen'),
+      ),
+    ),
+    door('app/api/polls/route.ts', 'GET /api/polls', 'api-route'),
+    door('package.json', 'dev', 'cli-command'),
+  ];
+  const graph: Graph = { nodes, edges: [] };
+  const stored = () => {
+    const snapshots = new SnapshotStore(':memory:');
+    snapshots.save(encodeGraph(graph), { complete: true, note: null, files: 1, builtInCalls: 0 });
+    return snapshots;
+  };
+
+  it('says so before there’s a graph', async () => {
+    start();
+    const request = { op: 'areas' } as const;
+    const result = await service.handle(request);
+    expect(isEngineResponse(request, { ok: true, result })).toBe(true);
+    expect(result).toMatchObject({ areas: [], message: NO_GRAPH, current: false });
+  });
+
+  it('answers each area’s card, every entry point in one, checked as the desktop app checks it', async () => {
+    start({ snapshots: stored() });
+    const request = { op: 'areas' } as const;
+    const result = (await service.handle(request)) as AreasResult;
+    expect(isEngineResponse(request, { ok: true, result })).toBe(true);
+    expect(result.areas.map((a) => a.name)).toEqual([
+      'polls',
+      'billing',
+      'events',
+      'members',
+      'settings',
+      'spaces',
+      'Scripts',
+    ]);
+    expect(result.areas.reduce((n, a) => n + a.size, 0)).toBe(nodes.length);
+    const polls = result.areas.find((a) => a.name === 'polls');
+    expect(polls).toMatchObject({
+      id: 'area:poll',
+      size: 5,
+      counts: { screen: 4, 'api-route': 1, element: 0 },
+      first: {
+        screen: ['/polls/0', '/polls/1', '/polls/2', '/polls/3'],
+        'api-route': ['GET /api/polls'],
+      },
+      tables: [],
+      tableCount: 0,
+      services: [],
+    });
+  });
+
+  it('pages through one area’s entry points, and says when an area is gone', async () => {
+    start({ snapshots: stored() });
+    const request = {
+      op: 'entryPoints',
+      kind: 'screen',
+      after: 0,
+      limit: 3,
+      area: 'area:poll',
+    } as const;
+    const page = (await service.handle(request)) as EntryPointsResult;
+    expect(isEngineResponse(request, { ok: true, result: page })).toBe(true);
+    expect(page.entries.map((e) => e.name)).toEqual(['/polls/0', '/polls/1', '/polls/2']);
+    expect(page.next).toBe(3);
+    expect(page.counts.screen).toBe(4);
+    const gone = (await service.handle({ ...request, area: 'area:nothing' })) as EntryPointsResult;
+    expect(gone).toMatchObject({ entries: [], next: null, message: ENTRY_POINT_MESSAGES.noArea });
   });
 });
 

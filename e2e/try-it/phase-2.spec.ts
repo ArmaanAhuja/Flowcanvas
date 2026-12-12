@@ -202,6 +202,8 @@ test('phase 2: the canvas is honest when empty', async ({ page }) => {
   const watch = watchForPageProblems(page);
   await fakeApi(page);
   await page.goto(`/p/${PROJECT.id}`);
+  // A project opens on its map (phase 5 of build plan v2): the graph is a click away.
+  await page.getByRole('tab', { name: 'Graph' }).click();
   const canvas = page.getByRole('main', { name: 'Canvas' });
   // Phase 7: how to open a flow, rather than when flows arrive.
   await expect(canvas).toContainText('Choose a function to see its flow');
@@ -223,6 +225,7 @@ test('phase 2 · Try it: pan, zoom and select on the canvas (stress test, 500 ex
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/p/${PROJECT.id}`);
+  await page.getByRole('tab', { name: 'Graph' }).click();
 
   await test.step('500 example nodes, clearly labelled as examples', async () => {
     await expect(page.getByRole('note')).toHaveText(
