@@ -120,6 +120,8 @@ test('500 nodes pan and zoom smoothly', async ({ page }) => {
   });
   await page.addInitScript(observe);
   await page.goto(`/p/${PROJECT.id}`);
+  // A project opens on its map (phase 5 of build plan v2): the graph is a click away.
+  await page.getByRole('tab', { name: 'Graph' }).click();
   await expect(page.locator('.react-flow__node')).toHaveCount(500);
 
   const gpu = await page.evaluate(() => {

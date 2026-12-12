@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-12 — Phase 5 (build plan v2): the app map
+
+A project now opens on its **map**: its areas as cards, each listing its screens, API endpoints, data, jobs and outside services, found in the code. Rename, merge and reorder the cards as you think of the app; Flowcanvas remembers your arrangement.
+
+### Try it
+
+1. Open Rallly (`flowcanvas ~/code/rallly`). The **Map** view shows its areas once it's analysed (under a minute): polls, settings, login, the landing site, Scripts and the rest, each with **Found in the code** and what it was found from.
+2. On the polls card, **Arrange → Rename…**, type `Scheduling`, press Enter. The card keeps **Found as polls** beside your name.
+3. Close Flowcanvas and open Rallly again: the card is still called Scheduling. Try **Arrange → Merge into** and **Move earlier** too.
+
+### Added
+
+- **The app map** (a Map view, where a project now opens; Graph, Sequence and Code are a tab away): 4 to 12 areas per project, every entry point in exactly one. Areas come from routes (`/polls`), tRPC routers, a screen's own loaders, route group folders (`(auth)`, `_unauthenticated+`), feature folders, small packages kept whole, and the screens that render each element; package.json commands are a Scripts area. Each area is named from the code, never an invented category, and its card lists the tables and outside services its code reaches.
+- Rename, merge (and set apart again) and reorder areas from a card's **Arrange** menu, or reorder by dragging a card. The arrangement is kept in the app's own data folder for each project (`map.json`), never in the project; the name found in the code stays on the card.
+- The engine's `areas` request (each area's card, the first names of each kind and how many) and `entryPoints` by area, a page at a time; areas are worked out once per version, as soon as it's stored.
+
+### Decisions
+
+- Taken as proposed in the phase plan when the owner said "continue": the map in the centre for now (it moves to the left at phase 9, with the live app); all six corpus forks held to 4–12 areas; the arrangement in the app's data folder, never in the user's repository; hand labels for Rallly and Documenso.
+- **Hand labels** (`corpus/labels/areas.json`): pairs of entry points a reader of the code puts together (Rallly's polls pages and its polls router; Documenso's sign in and sign up) and pairs kept apart (polls and settings, documents and templates), 24 pairs in all, written without the engine. Both forks meet them, and all six forks give 11 areas, every entry point in one (the Docker corpus test checks all six; the desktop walkthrough checks Rallly and Documenso on every pull request).
+- **How areas are found** (`findAreas` in graph-model, pure and deterministic): each door (screen, endpoint, job) is keyed by its route's first meaningful part, router or feature folder; elements go where their screens are; parts are merged smallest first into the one they share most code with, a part named in another's routes (billing in `/settings/billing`) or in the same route group belonging there most, until 10 feature areas remain. About half a second on Twenty.
+- Areas are kept by id (`area:poll`), so an arrangement holds across versions while the code keeps what an area was found by; one for an area that's gone is dropped when next saved.
+
+### Known gaps
+
+- Names on a card aren't links yet: a screen opens its path at phase 7 (paths), and the map and the live app link both ways at phase 10.
+- An area can be merged but not split: if the map puts two things together that you'd keep apart, rename it for now.
+- Where a project is mostly UI components (Excalidraw, much of Twenty and Medusa), its areas are folders of them, named from the folder (`main-menu`, `html-tag`, `table`).
+
 ## [0.17.0] — 2026-11-22 — Phase 4 (build plan v2): the engine on local projects
 
 Open a project and Flowcanvas analyses it on your computer: its entry points, flows and graph are built from the folder, and a saved edit shows in its entry points within about two seconds, with **Analysing…** until everything has caught up.

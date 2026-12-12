@@ -152,6 +152,20 @@ export class FakeWorkspace {
       return this.reply(route, { projects: [this.options.project], workspacesAvailable: true });
     if (url.pathname.endsWith('/workspace/index/status'))
       return this.reply(route, this.options.indexStatus?.() ?? INDEX_READY);
+    // The app map (phase 5 of build plan v2): no areas until a phase's answers give some; the map as found.
+    if (url.pathname.endsWith('/workspace/index/areas')) {
+      return this.reply(route, {
+        areas: [],
+        message: 'The graph is still being built.',
+        version: null,
+        takenAt: null,
+        current: false,
+        complete: false,
+      });
+    }
+    if (url.pathname.endsWith('/workspace/map')) {
+      return this.reply(route, { arrangement: { version: 1, names: {}, merged: {}, order: [] } });
+    }
     if (url.pathname.endsWith('/workspace/tree')) {
       return this.reply(route, {
         files: [

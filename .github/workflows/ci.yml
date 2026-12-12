@@ -189,14 +189,15 @@ jobs:
           echo "FLOWCANVAS_E2E_NODE_BIN=$RUNNER_TEMP/node24/bin" >> "$GITHUB_ENV"
       - name: The walkthroughs in the real app
         env:
-          # Everything on main. On pull requests, phases 1–2 and phase 4's analysis of Rallly and Documenso (half a
-          # minute); phase 3's (installing and starting them) and Twenty's (minutes) on main only (owner: "only main").
+          # Everything on main. On pull requests, phases 1–2, phase 4's analysis of Rallly and Documenso and phase 5's
+          # map of them (a minute or two); phase 3's (installing and starting them) and Twenty's (minutes) on main only
+          # (owner: "only main").
           MAIN: ${{ needs.changes.outputs.run }}
         run: |
           if [ "$MAIN" = true ]; then
             xvfb-run -a pnpm --filter @flowcanvas/e2e test:desktop desktop
           else
-            xvfb-run -a pnpm --filter @flowcanvas/e2e test:desktop desktop/phase-1 desktop/phase-4 --grep-invert Twenty
+            xvfb-run -a pnpm --filter @flowcanvas/e2e test:desktop desktop/phase-1 desktop/phase-4 desktop/phase-5 --grep-invert Twenty
           fi
       - name: Package (AppImage and .deb)
         run: pnpm --filter @flowcanvas/desktop package

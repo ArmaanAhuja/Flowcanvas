@@ -5,7 +5,12 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
 
 const appDir = fileURLToPath(new URL('../../apps/desktop/', import.meta.url));
 const electronPath = createRequire(join(appDir, 'package.json'))('electron') as string;
@@ -65,4 +70,33 @@ export async function launchApp(
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1440, height: 900 });
   return { app, page };
+}
+
+/** How long a fork's first analysis may take: Twenty's is about 2½ minutes on the laptop; CI's machines are slower. */
+export const ANALYSE_MS = Number(process.env.FLOWCANVAS_E2E_ANALYSE_MS ?? 20 * 60_000);
+
+/** A GET of the app's own API, from the page (its cookie and origin). */
+export const api = <T>(page: Page, path: string): Promise<T> =>
+  page.evaluate(async (url) => {
+    const response = await fetch(url);
+    return (await response.json()) as T;
+  }, path);
+
+/** The open project's engine routes. */
+export const indexBase = (page: Page) =>
+  `/api/projects/${new URL(page.url()).pathname.split('/').at(-1) ?? ''}/workspace/index`;
+
+/** Waits until the engine has indexed the folder and analysed it whole, with nothing behind; how long it took. */
+export async function analysed(page: Page, index: string): Promise<number> {
+  const started = Date.now();
+  await expect
+    .poll(
+      async () => {
+        const status = await api<{ state: string; analysing: boolean }>(page, `${index}/status`);
+        return status.state === 'ready' && !status.analysing;
+      },
+      { timeout: ANALYSE_MS, intervals: [2000] },
+    )
+    .toBe(true);
+  return Date.now() - started;
 }
