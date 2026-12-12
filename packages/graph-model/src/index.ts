@@ -65,3 +65,17 @@ export {
   type SemanticGroup,
   type SemanticGroupingResult,
 } from './grouping.js';
+export { MAX_AREAS, findAreas, type Area, type AreaEntry, type AreaService } from './areas.js';
+export {
+  ARRANGEMENT_LIMITS,
+  EMPTY_ARRANGEMENT,
+  arrangeAreas,
+  mergeArea,
+  orderAreas,
+  parseArrangement,
+  pruneArrangement,
+  renameArea,
+  unmergeArea,
+  type ArrangedArea,
+  type MapArrangement,
+} from './arrangement.js';
