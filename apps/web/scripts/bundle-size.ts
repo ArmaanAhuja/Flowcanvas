@@ -45,6 +45,9 @@ export const BUDGETS: Readonly<Record<string, number>> = {
   // the first time a flow is opened, run off the page's main thread, then cached by the browser. Never in the first
   // load; dagre (smaller) is unmaintained and was considered in ADR 0028.
   elk: 490,
+  // 12 Dec 2026 (phase 5 of build plan v2): the app map, where a project opens: its cards, arranging them, and the
+  // arrangement's rules from graph-model (4.8 kB). Its own chunk keeps the project page within its 120 kB.
+  MapView: 6,
   'Other lazy chunks': 20,
 };
 

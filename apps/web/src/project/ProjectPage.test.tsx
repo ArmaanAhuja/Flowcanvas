@@ -67,7 +67,7 @@ describe('ProjectPage', () => {
     );
     await screen.findByText('Rallly');
     // A project opens on its map (phase 5 of build plan v2): no made-up areas, only what the engine answers.
-    const map = screen.getByRole('region', { name: 'App map' });
+    const map = await screen.findByRole('region', { name: 'App map' });
     expect(map.querySelectorAll('li')).toHaveLength(0);
     for (const text of [EMPTY.right, EMPTY.review]) {
       expect(screen.getByText(text)).toBeTruthy();

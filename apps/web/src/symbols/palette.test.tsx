@@ -104,9 +104,12 @@ describe('the index’s progress', () => {
     // runner once took longer than one answer to show the chip, phase 5 milestone A).
     statuses = [status('indexing', 1240, 2031)];
     renderPage(fakePaletteApi());
-    const chips = await screen.findAllByText('Indexing 61%', {}, { timeout: 10_000 });
-    // Under the Entry points title and over the canvas (design brief, "Still indexing").
-    expect(chips).toHaveLength(2);
+    await screen.findAllByText('Indexing 61%', {}, { timeout: 10_000 });
+    // Under the Entry points title and over the view (design brief, "Still indexing"): the map's, once its chunk loads.
+    await waitFor(() => {
+      expect(screen.getAllByText('Indexing 61%')).toHaveLength(2);
+    });
+    const chips = screen.getAllByText('Indexing 61%');
     expect(chips[0]?.getAttribute('title')).toBe('Indexing 1,240 of 2,031 files…');
     // It keeps asking while indexing…
     await waitFor(

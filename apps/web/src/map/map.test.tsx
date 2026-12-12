@@ -76,8 +76,7 @@ function desktop(options: { stored?: MapArrangement; saving?: 'fails'; current?:
 }
 
 function Page({ fetcher }: { readonly fetcher: typeof fetch }) {
-  const map = useAppMap('p-1', true, fetcher, 1);
-  return <MapView map={map} />;
+  return <MapView projectId="p-1" running fetcher={fetcher} listed={1} />;
 }
 
 const cardNames = () =>

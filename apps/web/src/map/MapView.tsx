@@ -15,7 +15,7 @@ import {
   type AreaCardSection,
 } from '@flowcanvas/ui';
 import { useState, type ReactNode } from 'react';
-import type { AppMap } from './useAppMap';
+import { useAppMap, type AppMap } from './useAppMap';
 import styles from './MapView.module.css';
 
 /** What a card lists, in the plan's order: screens, API endpoints, data, jobs and outside services. */
@@ -59,14 +59,27 @@ export function sectionsOf(parts: readonly AreaSummary[]): AreaCardSection[] {
   ];
 }
 
+/** The map for an open project: asks for its areas and arrangement while it's shown. */
 export function MapView({
-  map,
+  projectId,
+  running,
+  fetcher,
+  listed,
   status,
 }: {
-  readonly map: AppMap;
+  readonly projectId: string;
+  readonly running: boolean;
+  readonly fetcher: typeof fetch;
+  /** The engine's count of listings: the areas are asked for again when it changes. */
+  readonly listed?: number | undefined;
   /** The index chip: where the map's version stands. */
   readonly status?: ReactNode;
 }) {
+  return <MapCards map={useAppMap(projectId, running, fetcher, listed)} status={status} />;
+}
+
+/** The cards, as the user arranged them. */
+export function MapCards({ map, status }: { readonly map: AppMap; readonly status?: ReactNode }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const { cards } = map;

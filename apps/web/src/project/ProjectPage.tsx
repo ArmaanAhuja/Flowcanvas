@@ -44,8 +44,6 @@ import { indexChip, paletteNote } from '../symbols/texts';
 import { askSemantic } from '../symbols/api';
 import { useCalls } from '../symbols/useCalls';
 import { useProjectIndex, useSymbolSearch } from '../symbols/useProjectIndex';
-import { MapView } from '../map/MapView';
-import { useAppMap } from '../map/useAppMap';
 import { Inspector } from './Inspector';
 import { entryById, entryGroups, useEntryPoints } from '../entry-points/useEntryPoints';
 import { desktopBridge } from '../desktop/bridge';
@@ -60,6 +58,8 @@ const EntryPointsLeft = lazy(async () => ({
   default: (await import('../entry-points/EntryPointsLeft')).EntryPointsLeft,
 }));
 const CodeView = lazy(async () => ({ default: (await import('../code/CodeView')).CodeView }));
+// The map (phase 5 of build plan v2): its own chunk, as the other views are.
+const MapView = lazy(async () => ({ default: (await import('../map/MapView')).MapView }));
 // The sequence view (phase 13): only once Sequence is chosen.
 const SequenceCanvas = lazy(async () => ({
   default: (await import('../sequence/SequenceCanvas')).SequenceCanvas,
@@ -330,7 +330,6 @@ function ReadyProject({
   };
   // Entry points (phase 8): the left panel lists them; each opens the flow from what handles it.
   const entries = useEntryPoints(project.id, running, fetcher, index.status?.listed);
-  const map = useAppMap(project.id, running, fetcher, index.status?.listed);
   const [entryFilter, setEntryFilter] = useState('');
   const [entryShown, setEntryShown] = useState<string | null>(null);
   const [entryNotice, setEntryNotice] = useState<string | null>(null);
@@ -562,7 +561,15 @@ function ReadyProject({
               />
             </Suspense>
           ) : view === 'map' ? (
-            <MapView map={map} status={<IndexChip status={index.status} />} />
+            <Suspense fallback={<p className={styles.empty}>Loading the map…</p>}>
+              <MapView
+                projectId={project.id}
+                running={running}
+                fetcher={fetcher}
+                listed={index.status?.listed}
+                status={<IndexChip status={index.status} />}
+              />
+            </Suspense>
           ) : view === 'sequence' ? (
             <Suspense fallback={<p className={styles.empty}>Loading the sequence…</p>}>
               <SequenceCanvas
